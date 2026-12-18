@@ -1,0 +1,1807 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Интерактивная доска</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow: hidden;
+  background: #f5f5f5;
+  color: #222;
+}
+
+/* ===== ВЕРХНЯЯ ПАНЕЛЬ ===== */
+.topbar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 50px;
+  background: white;
+  border-bottom: 1px solid #e0e0e0;
+  display: flex;
+  align-items: center;
+  padding: 0 15px;
+  gap: 10px;
+  z-index: 100;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+}
+
+.topbar-title {
+  font-weight: 700;
+  font-size: 15px;
+  margin-right: auto;
+}
+
+.topbar-btn {
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s;
+}
+
+.topbar-btn:hover:not(:disabled) { background: #f0f0f0; }
+.topbar-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.zoom-display {
+  min-width: 55px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+/* ===== ЛЕВАЯ ПАНЕЛЬ ИНСТРУМЕНТОВ ===== */
+.toolbar {
+  position: fixed;
+  left: 15px;
+  top: 70px;
+  background: white;
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+  z-index: 100;
+}
+
+.tool-btn {
+  width: 42px;
+  height: 42px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  position: relative;
+}
+
+.tool-btn:hover { background: #f0f0f0; }
+.tool-btn.active { background: #e3f2fd; }
+.tool-btn.active svg { stroke: #1976d2; fill: #1976d2; }
+
+.tool-btn svg {
+  width: 22px;
+  height: 22px;
+  stroke: #333;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool-btn .shortcut {
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  font-size: 8px;
+  color: #999;
+  font-weight: 600;
+}
+
+.tool-divider {
+  height: 1px;
+  background: #e0e0e0;
+  margin: 4px 0;
+}
+
+/* ===== ХОЛСТ ===== */
+#canvas-container {
+  position: fixed;
+  top: 50px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  cursor: default;
+}
+
+#canvas {
+  position: absolute;
+  top: 0; left: 0;
+  width: 10000px;
+  height: 10000px;
+  transform-origin: 0 0;
+  background-image: radial-gradient(circle, #c0c0c0 1px, transparent 1px);
+  background-size: 25px 25px;
+}
+
+/* ===== ОБЪЕКТЫ НА ДОСКЕ ===== */
+.board-object {
+  position: absolute;
+  cursor: move;
+}
+
+.board-object.selected {
+  outline: 2px solid #1976d2;
+  outline-offset: 2px;
+}
+
+.board-object .resize-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: white;
+  border: 2px solid #1976d2;
+  border-radius: 50%;
+  display: none;
+}
+
+.board-object.selected .resize-handle { display: block; }
+
+.resize-handle.nw { top: -6px; left: -6px; cursor: nw-resize; }
+.resize-handle.ne { top: -6px; right: -6px; cursor: ne-resize; }
+.resize-handle.sw { bottom: -6px; left: -6px; cursor: sw-resize; }
+.resize-handle.se { bottom: -6px; right: -6px; cursor: se-resize; }
+
+/* Стикеры */
+.sticky {
+  min-width: 180px;
+  min-height: 120px;
+  padding: 15px;
+  border-radius: 4px;
+  box-shadow: 2px 4px 12px rgba(0,0,0,0.15);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+
+.sticky .content {
+  width: 100%;
+  height: 100%;
+  outline: none;
+  cursor: text;
+  user-select: text;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+/* Текст */
+.text-block {
+  min-width: 100px;
+  min-height: 30px;
+  padding: 8px 12px;
+  font-size: 16px;
+  outline: none;
+  cursor: text;
+  user-select: text;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+/* Код */
+.code-block {
+  min-width: 250px;
+  min-height: 100px;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  padding: 15px;
+  border-radius: 8px;
+  font-family: 'Consolas', 'Monaco', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow: auto;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+}
+
+.code-block .content {
+  outline: none;
+  user-select: text;
+  cursor: text;
+  white-space: pre;
+}
+
+/* Изображение */
+.image-block img {
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+/* Ссылка */
+.link-block {
+  background: white;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 12px 16px;
+  min-width: 200px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.link-block:hover { background: #f5f5f5; }
+
+.link-icon {
+  width: 32px;
+  height: 32px;
+  background: #1976d2;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.link-info { flex: 1; min-width: 0; }
+.link-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-url { font-size: 12px; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Таблица */
+.table-block {
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+
+.table-block table {
+  border-collapse: collapse;
+}
+
+.table-block td, .table-block th {
+  border: 1px solid #ddd;
+  padding: 8px 12px;
+  min-width: 60px;
+  min-height: 30px;
+  font-size: 14px;
+  outline: none;
+  user-select: text;
+  cursor: text;
+}
+
+.table-block th {
+  background: #f5f5f5;
+  font-weight: 600;
+}
+
+.table-controls {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #fafafa;
+  border-top: 1px solid #ddd;
+}
+
+.table-controls button {
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 3px 8px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.table-controls button:hover { background: #f0f0f0; }
+
+/* Embed */
+.embed-block {
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.embed-block iframe {
+  border: none;
+  display: block;
+}
+
+/* ===== ПРАВАЯ ПАНЕЛЬ СВОЙСТВ ===== */
+.properties-panel {
+  position: fixed;
+  right: 15px;
+  top: 70px;
+  width: 280px;
+  background: white;
+  border-radius: 12px;
+  padding: 15px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+  z-index: 100;
+  display: none;
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
+}
+
+.properties-panel.visible { display: block; }
+
+.prop-section {
+  margin-bottom: 15px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid #eee;
+}
+
+.prop-section:last-child { border-bottom: none; }
+
+.prop-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #666;
+  margin-bottom: 8px;
+  letter-spacing: 0.5px;
+}
+
+.prop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.prop-row label {
+  font-size: 13px;
+  color: #444;
+  min-width: 70px;
+}
+
+.prop-row input[type="color"] {
+  width: 36px;
+  height: 30px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 2px;
+}
+
+.prop-row input[type="number"],
+.prop-row input[type="text"],
+.prop-row select {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.prop-row input[type="range"] {
+  flex: 1;
+}
+
+.color-presets {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.color-preset {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow: 0 0 0 1px #ddd;
+  cursor: pointer;
+}
+
+.color-preset:hover { transform: scale(1.1); }
+
+/* ===== МОДАЛЬНЫЕ ОКНА ===== */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.5);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modal-overlay.active { display: flex; }
+
+.modal {
+  background: white;
+  border-radius: 12px;
+  padding: 25px;
+  min-width: 350px;
+  max-width: 90vw;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+}
+
+.modal h3 {
+  margin-bottom: 15px;
+  font-size: 18px;
+}
+
+.modal input, .modal textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+  margin-bottom: 12px;
+  font-family: inherit;
+}
+
+.modal textarea {
+  min-height: 100px;
+  resize: vertical;
+  font-family: monospace;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.modal button {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.modal .btn-primary { background: #1976d2; color: white; }
+.modal .btn-primary:hover { background: #1565c0; }
+.modal .btn-secondary { background: #f0f0f0; color: #333; }
+.modal .btn-secondary:hover { background: #e0e0e0; }
+
+/* ===== КОНТЕКСТНОЕ МЕНЮ ===== */
+.context-menu {
+  position: fixed;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+  padding: 6px;
+  z-index: 500;
+  display: none;
+  min-width: 180px;
+}
+
+.context-menu.active { display: block; }
+
+.context-menu-item {
+  padding: 8px 12px;
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.context-menu-item:hover { background: #f0f0f0; }
+.context-menu-item .shortcut { color: #999; font-size: 11px; }
+.context-menu-divider { height: 1px; background: #eee; margin: 4px 0; }
+
+/* ===== МИНИ-КАРТА ===== */
+.minimap {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: 180px;
+  height: 120px;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  overflow: hidden;
+  z-index: 90;
+  border: 1px solid #ddd;
+}
+
+.minimap-viewport {
+  position: absolute;
+  border: 2px solid #1976d2;
+  background: rgba(25, 118, 210, 0.1);
+  pointer-events: none;
+}
+
+/* ===== УВЕДОМЛЕНИЯ ===== */
+.toast {
+  position: fixed;
+  bottom: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #333;
+  color: white;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  z-index: 2000;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+
+.toast.show { opacity: 1; }
+
+/* Адаптивность */
+@media (max-width: 768px) {
+  .toolbar { left: 8px; top: 60px; padding: 6px; }
+  .tool-btn { width: 38px; height: 38px; }
+  .properties-panel { width: 240px; right: 8px; }
+  .minimap { display: none; }
+}
+
+/* Скроллбары */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #ccc; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #aaa; }
+</style>
+</head>
+<body>
+
+<!-- ВЕРХНЯЯ ПАНЕЛЬ -->
+<div class="topbar">
+  <div class="topbar-title">📋 Интерактивная доска</div>
+  <button class="topbar-btn" id="btn-undo" title="Отменить (Ctrl+Z)">↶ Отменить</button>
+  <button class="topbar-btn" id="btn-redo" title="Повторить (Ctrl+Shift+Z)">↷ Повторить</button>
+  <div style="width: 1px; height: 24px; background: #ddd; margin: 0 5px;"></div>
+  <button class="topbar-btn" id="btn-zoom-out">−</button>
+  <div class="zoom-display" id="zoom-display">100%</div>
+  <button class="topbar-btn" id="btn-zoom-in">+</button>
+  <button class="topbar-btn" id="btn-zoom-reset" title="Сбросить масштаб">⌂</button>
+  <div style="width: 1px; height: 24px; background: #ddd; margin: 0 5px;"></div>
+  <button class="topbar-btn" id="btn-save" title="Сохранить">💾 Сохранить</button>
+  <button class="topbar-btn" id="btn-load" title="Загрузить">📂 Загрузить</button>
+  <button class="topbar-btn" id="btn-export" title="Экспорт JSON">⬇ Экспорт</button>
+  <button class="topbar-btn" id="btn-import" title="Импорт JSON">⬆ Импорт</button>
+</div>
+
+<!-- ЛЕВАЯ ПАНЕЛЬ ИНСТРУМЕНТОВ -->
+<div class="toolbar">
+  <button class="tool-btn active" data-tool="select" title="Выделение (V)">
+    <svg viewBox="0 0 24 24"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
+    <span class="shortcut">V</span>
+  </button>
+  <button class="tool-btn" data-tool="hand" title="Рука / Перемещение (H)">
+    <svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 00-4 0v1M14 10V4a2 2 0 00-4 0v6M10 10V5a2 2 0 00-4 0v9M6 14v-3a2 2 0 00-4 0v7a6 6 0 006 6h4a6 6 0 006-6v-5a2 2 0 00-4 0v1"/></svg>
+    <span class="shortcut">H</span>
+  </button>
+  <div class="tool-divider"></div>
+  <button class="tool-btn" data-tool="sticky" title="Стикер (S)">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M14 3v7h7"/></svg>
+    <span class="shortcut">S</span>
+  </button>
+  <button class="tool-btn" data-tool="text" title="Текст (T)">
+    <svg viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>
+    <span class="shortcut">T</span>
+  </button>
+  <button class="tool-btn" data-tool="code" title="Код (C)">
+    <svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+    <span class="shortcut">C</span>
+  </button>
+  <div class="tool-divider"></div>
+  <button class="tool-btn" data-tool="image" title="Изображение (I)">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+    <span class="shortcut">I</span>
+  </button>
+  <button class="tool-btn" data-tool="link" title="Ссылка (L)">
+    <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+    <span class="shortcut">L</span>
+  </button>
+  <button class="tool-btn" data-tool="table" title="Таблица (E)">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+    <span class="shortcut">E</span>
+  </button>
+  <button class="tool-btn" data-tool="embed" title="Embed код">
+    <svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+  </button>
+  <div class="tool-divider"></div>
+  <button class="tool-btn" data-tool="eraser" title="Ластик (X)">
+    <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16l9-9 8 8-4 4z"/><path d="M6 11l8 8"/></svg>
+    <span class="shortcut">X</span>
+  </button>
+</div>
+
+<!-- ХОЛСТ -->
+<div id="canvas-container">
+  <div id="canvas"></div>
+</div>
+
+<!-- ПРАВАЯ ПАНЕЛЬ СВОЙСТВ -->
+<div class="properties-panel" id="properties-panel">
+  <div id="properties-content"></div>
+</div>
+
+<!-- МИНИ-КАРТА -->
+<div class="minimap" id="minimap">
+  <div class="minimap-viewport" id="minimap-viewport"></div>
+</div>
+
+<!-- МОДАЛКИ -->
+<div class="modal-overlay" id="modal-link">
+  <div class="modal">
+    <h3>Добавить ссылку</h3>
+    <input type="text" id="link-url" placeholder="https://example.com">
+    <input type="text" id="link-title" placeholder="Название (необязательно)">
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModal('modal-link')">Отмена</button>
+      <button class="btn-primary" onclick="confirmLink()">Добавить</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-table">
+  <div class="modal">
+    <h3>Создать таблицу</h3>
+    <div class="prop-row">
+      <label>Строки:</label>
+      <input type="number" id="table-rows" value="3" min="1" max="20">
+    </div>
+    <div class="prop-row">
+      <label>Столбцы:</label>
+      <input type="number" id="table-cols" value="3" min="1" max="10">
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModal('modal-table')">Отмена</button>
+      <button class="btn-primary" onclick="confirmTable()">Создать</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-embed">
+  <div class="modal">
+    <h3>Вставить embed код</h3>
+    <textarea id="embed-code" placeholder="<iframe src='...'></iframe>"></textarea>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModal('modal-embed')">Отмена</button>
+      <button class="btn-primary" onclick="confirmEmbed()">Вставить</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-image">
+  <div class="modal">
+    <h3>Загрузить изображение</h3>
+    <input type="file" id="image-file" accept="image/*">
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeModal('modal-image')">Отмена</button>
+    </div>
+  </div>
+</div>
+
+<!-- КОНТЕКСТНОЕ МЕНЮ -->
+<div class="context-menu" id="context-menu">
+  <div class="context-menu-item" data-action="copy">Копировать <span class="shortcut">Ctrl+C</span></div>
+  <div class="context-menu-item" data-action="paste">Вставить <span class="shortcut">Ctrl+V</span></div>
+  <div class="context-menu-item" data-action="duplicate">Дублировать <span class="shortcut">Ctrl+D</span></div>
+  <div class="context-menu-divider"></div>
+  <div class="context-menu-item" data-action="bring-front">На передний план</div>
+  <div class="context-menu-item" data-action="send-back">На задний план</div>
+  <div class="context-menu-divider"></div>
+  <div class="context-menu-item" data-action="delete" style="color: #d32f2f;">Удалить <span class="shortcut">Del</span></div>
+</div>
+
+<!-- УВЕДОМЛЕНИЕ -->
+<div class="toast" id="toast"></div>
+
+<input type="file" id="import-file" accept=".json" style="display:none">
+
+<script>
+// ===== СОСТОЯНИЕ ПРИЛОЖЕНИЯ =====
+const state = {
+  objects: [],
+  selectedIds: [],
+  tool: 'select',
+  viewport: { x: -4500, y: -2200, zoom: 1 },
+  history: [],
+  historyIndex: -1,
+  clipboard: [],
+  isDragging: false,
+  isPanning: false,
+  isResizing: false,
+  dragStart: null,
+  resizeHandle: null,
+  resizeStart: null,
+  panStart: null,
+  pendingToolAction: null,
+  nextId: 1,
+  stickyColors: ['#fff59d', '#f48fb1', '#81d4fa', '#a5d6a7', '#ffcc80', '#ce93d8']
+};
+
+// ===== ЭЛЕМЕНТЫ DOM =====
+const canvas = document.getElementById('canvas');
+const canvasContainer = document.getElementById('canvas-container');
+const propertiesPanel = document.getElementById('properties-panel');
+const propertiesContent = document.getElementById('properties-content');
+const zoomDisplay = document.getElementById('zoom-display');
+const toast = document.getElementById('toast');
+const contextMenu = document.getElementById('context-menu');
+
+// ===== УТИЛИТЫ =====
+function generateId() { return state.nextId++; }
+
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 2000);
+}
+
+function screenToCanvas(sx, sy) {
+  const rect = canvasContainer.getBoundingClientRect();
+  const x = (sx - rect.left - state.viewport.x) / state.viewport.zoom;
+  const y = (sy - rect.top - state.viewport.y) / state.viewport.zoom;
+  return { x, y };
+}
+
+function canvasToScreen(cx, cy) {
+  const rect = canvasContainer.getBoundingClientRect();
+  const x = cx * state.viewport.zoom + state.viewport.x + rect.left;
+  const y = cy * state.viewport.zoom + state.viewport.y + rect.top;
+  return { x, y };
+}
+
+// ===== ИСТОРИЯ (UNDO/REDO) =====
+function saveHistory() {
+  // Удаляем будущую историю если мы в середине
+  state.history = state.history.slice(0, state.historyIndex + 1);
+  const snapshot = JSON.parse(JSON.stringify(state.objects));
+  state.history.push(snapshot);
+  if (state.history.length > 100) state.history.shift();
+  state.historyIndex = state.history.length - 1;
+  updateHistoryButtons();
+}
+
+function undo() {
+  if (state.historyIndex > 0) {
+    state.historyIndex--;
+    state.objects = JSON.parse(JSON.stringify(state.history[state.historyIndex]));
+    state.selectedIds = [];
+    renderAll();
+    updateHistoryButtons();
+    showToast('Отменено');
+  }
+}
+
+function redo() {
+  if (state.historyIndex < state.history.length - 1) {
+    state.historyIndex++;
+    state.objects = JSON.parse(JSON.stringify(state.history[state.historyIndex]));
+    state.selectedIds = [];
+    renderAll();
+    updateHistoryButtons();
+    showToast('Повторено');
+  }
+}
+
+function updateHistoryButtons() {
+  document.getElementById('btn-undo').disabled = state.historyIndex <= 0;
+  document.getElementById('btn-redo').disabled = state.historyIndex >= state.history.length - 1;
+}
+
+// ===== СОЗДАНИЕ ОБЪЕКТОВ =====
+function createObject(type, x, y, props = {}) {
+  const obj = {
+    id: generateId(),
+    type,
+    x, y,
+    width: props.width || 200,
+    height: props.height || 150,
+    rotation: 0,
+    zIndex: state.objects.length,
+    ...props
+  };
+  
+  if (type === 'sticky') {
+    obj.width = obj.width || 220;
+    obj.height = obj.height || 160;
+    obj.content = props.content || '';
+    obj.color = props.color || state.stickyColors[Math.floor(Math.random() * state.stickyColors.length)];
+  } else if (type === 'text') {
+    obj.width = obj.width || 250;
+    obj.height = obj.height || 40;
+    obj.content = props.content || 'Текст';
+    obj.fontSize = props.fontSize || 16;
+    obj.color = props.color || '#222';
+    obj.bold = props.bold || false;
+    obj.italic = props.italic || false;
+  } else if (type === 'code') {
+    obj.width = obj.width || 300;
+    obj.height = obj.height || 150;
+    obj.content = props.content || '// Ваш код здесь';
+    obj.language = props.language || 'javascript';
+  } else if (type === 'image') {
+    obj.src = props.src || '';
+    obj.width = props.width || 200;
+    obj.height = props.height || 200;
+  } else if (type === 'link') {
+    obj.url = props.url || '';
+    obj.title = props.title || props.url || 'Ссылка';
+    obj.width = 280;
+    obj.height = 60;
+  } else if (type === 'table') {
+    obj.rows = props.rows || 3;
+    obj.cols = props.cols || 3;
+    obj.cells = props.cells || [];
+    obj.width = (obj.cols || 3) * 100;
+    obj.height = (obj.rows || 3) * 40;
+    if (!obj.cells.length) {
+      for (let r = 0; r < obj.rows; r++) {
+        obj.cells[r] = [];
+        for (let c = 0; c < obj.cols; c++) {
+          obj.cells[r][c] = r === 0 ? `Заголовок ${c+1}` : '';
+        }
+      }
+    }
+  } else if (type === 'embed') {
+    obj.code = props.code || '';
+    obj.width = props.width || 400;
+    obj.height = props.height || 300;
+  }
+  
+  state.objects.push(obj);
+  return obj;
+}
+
+// ===== РЕНДЕРИНГ =====
+function renderAll() {
+  canvas.innerHTML = '';
+  state.objects.sort((a, b) => a.zIndex - b.zIndex).forEach(obj => {
+    const el = renderObject(obj);
+    canvas.appendChild(el);
+  });
+}
+
+function renderObject(obj) {
+  const el = document.createElement('div');
+  el.className = 'board-object';
+  el.dataset.id = obj.id;
+  el.style.left = obj.x + 'px';
+  el.style.top = obj.y + 'px';
+  el.style.width = obj.width + 'px';
+  el.style.height = obj.height + 'px';
+  el.style.zIndex = obj.zIndex;
+  
+  if (state.selectedIds.includes(obj.id)) {
+    el.classList.add('selected');
+  }
+  
+  if (obj.type === 'sticky') {
+    el.classList.add('sticky');
+    el.style.background = obj.color;
+    el.innerHTML = `
+      <div class="content" contenteditable="false">${escapeHtml(obj.content)}</div>
+      <div class="resize-handle nw"></div>
+      <div class="resize-handle ne"></div>
+      <div class="resize-handle sw"></div>
+      <div class="resize-handle se"></div>
+    `;
+  } else if (obj.type === 'text') {
+    el.classList.add('text-block');
+    el.style.fontSize = obj.fontSize + 'px';
+    el.style.color = obj.color;
+    el.style.fontWeight = obj.bold ? 'bold' : 'normal';
+    el.style.fontStyle = obj.italic ? 'italic' : 'normal';
+    el.innerHTML = `
+      <div class="content" contenteditable="false">${escapeHtml(obj.content)}</div>
+      <div class="resize-handle nw"></div>
+      <div class="resize-handle ne"></div>
+      <div class="resize-handle sw"></div>
+      <div class="resize-handle se"></div>
+    `;
+  } else if (obj.type === 'code') {
+    el.classList.add('code-block');
+    el.innerHTML = `
+      <div class="content" contenteditable="false">${escapeHtml(obj.content)}</div>
+      <div class="resize-handle nw"></div>
+      <div class="resize-handle ne"></div>
+      <div class="resize-handle sw"></div>
+      <div class="resize-handle se"></div>
+    `;
+  } else if (obj.type === 'image') {
+    el.classList.add('image-block');
+    el.innerHTML = `
+      <img src="${obj.src}" alt="">
+      <div class="resize-handle nw"></div>
+      <div class="resize-handle ne"></div>
+      <div class="resize-handle sw"></div>
+      <div class="resize-handle se"></div>
+    `;
+  } else if (obj.type === 'link') {
+    el.classList.add('link-block');
+    el.innerHTML = `
+      <div class="link-icon">🔗</div>
+      <div class="link-info">
+        <div class="link-title">${escapeHtml(obj.title)}</div>
+        <div class="link-url">${escapeHtml(obj.url)}</div>
+      </div>
+      <div class="resize-handle nw"></div>
+      <div class="resize-handle ne"></div>
+      <div class="resize-handle sw"></div>
+      <div class="resize-handle se"></div>
+    `;
+    el.addEventListener('click', (e) => {
+      if (state.tool === 'select' && !state.isDragging) {
+        window.open(obj.url, '_blank');
+      }
+    });
+  } else if (obj.type === 'table') {
+    el.classList.add('table-block');
+    let tableHtml = '<table><tbody>';
+    for (let r = 0; r < obj.rows; r++) {
+      tableHtml += '<tr>';
+      for (let c = 0; c < obj.cols; c++) {
+        const tag = r === 0 ? 'th' : 'td';
+        tableHtml += `<${tag} contenteditable="false" data-row="${r}" data-col="${c}">${escapeHtml(obj.cells[r]?.[c] || '')}</${tag}>`;
+      }
+      tableHtml += '</tr>';
+    }
+    tableHtml += '</tbody></table>';
+    tableHtml += `
+      <div class="table-controls">
+        <button data-action="add-row">+ Строка</button>
+        <button data-action="add-col">+ Столбец</button>
+        <button data-action="del-row">− Строка</button>
+        <button data-action="del-col">− Столбец</button>
+      </div>
+      <div class="resize-handle nw"></div>
+      <div class="resize-handle ne"></div>
+      <div class="resize-handle sw"></div>
+      <div class="resize-handle se"></div>
+    `;
+    el.innerHTML = tableHtml;
+    
+    // Обработчики кнопок таблицы
+    el.querySelectorAll('.table-controls button').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleTableAction(obj, btn.dataset.action);
+      });
+    });
+    
+    // Двойной клик по ячейке для редактирования
+    el.querySelectorAll('td, th').forEach(cell => {
+      cell.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        cell.contentEditable = 'true';
+        cell.focus();
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      });
+      cell.addEventListener('blur', () => {
+        cell.contentEditable = 'false';
+        const r = parseInt(cell.dataset.row);
+        const c = parseInt(cell.dataset.col);
+        if (obj.cells[r]) obj.cells[r][c] = cell.textContent;
+      });
+    });
+  } else if (obj.type === 'embed') {
+    el.classList.add('embed-block');
+    el.innerHTML = `
+      <div style="padding:10px;background:#fafafa;border-bottom:1px solid #ddd;font-size:12px;color:#666;">Embed: ${escapeHtml(obj.code.substring(0, 50))}...</div>
+      ${obj.code}
+      <div class="resize-handle nw"></div>
+      <div class="resize-handle ne"></div>
+      <div class="resize-handle sw"></div>
+      <div class="resize-handle se"></div>
+    `;
+  }
+  
+  return el;
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// ===== ОБНОВЛЕНИЕ ОБЪЕКТА =====
+function updateObjectEl(obj) {
+  const el = document.querySelector(`.board-object[data-id="${obj.id}"]`);
+  if (el) {
+    const newEl = renderObject(obj);
+    el.replaceWith(newEl);
+  }
+}
+
+// ===== ВЫДЕЛЕНИЕ =====
+function selectObject(id, addToSelection = false) {
+  if (addToSelection) {
+    if (state.selectedIds.includes(id)) {
+      state.selectedIds = state.selectedIds.filter(i => i !== id);
+    } else {
+      state.selectedIds.push(id);
+    }
+  } else {
+    state.selectedIds = [id];
+  }
+  renderAll();
+  updatePropertiesPanel();
+}
+
+function deselectAll() {
+  state.selectedIds = [];
+  renderAll();
+  updatePropertiesPanel();
+}
+
+function deleteSelected() {
+  if (state.selectedIds.length === 0) return;
+  saveHistory();
+  state.objects = state.objects.filter(o => !state.selectedIds.includes(o.id));
+  state.selectedIds = [];
+  renderAll();
+  updatePropertiesPanel();
+  showToast('Удалено');
+}
+
+function duplicateSelected() {
+  if (state.selectedIds.length === 0) return;
+  saveHistory();
+  const newIds = [];
+  state.selectedIds.forEach(id => {
+    const obj = state.objects.find(o => o.id === id);
+    if (obj) {
+      const copy = JSON.parse(JSON.stringify(obj));
+      copy.id = generateId();
+      copy.x += 20;
+      copy.y += 20;
+      copy.zIndex = state.objects.length;
+      state.objects.push(copy);
+      newIds.push(copy.id);
+    }
+  });
+  state.selectedIds = newIds;
+  renderAll();
+  updatePropertiesPanel();
+  showToast('Дублировано');
+}
+
+function copySelected() {
+  state.clipboard = state.selectedIds.map(id => {
+    const obj = state.objects.find(o => o.id === id);
+    return obj ? JSON.parse(JSON.stringify(obj)) : null;
+  }).filter(Boolean);
+  showToast('Скопировано');
+}
+
+function pasteClipboard() {
+  if (state.clipboard.length === 0) return;
+  saveHistory();
+  const newIds = [];
+  const center = getViewportCenter();
+  state.clipboard.forEach(obj => {
+    const copy = JSON.parse(JSON.stringify(obj));
+    copy.id = generateId();
+    copy.x = center.x + (obj.x - (state.clipboard[0]?.x || 0));
+    copy.y = center.y + (obj.y - (state.clipboard[0]?.y || 0));
+    copy.zIndex = state.objects.length;
+    state.objects.push(copy);
+    newIds.push(copy.id);
+  });
+  state.selectedIds = newIds;
+  renderAll();
+  updatePropertiesPanel();
+  showToast('Вставлено');
+}
+
+function selectAll() {
+  state.selectedIds = state.objects.map(o => o.id);
+  renderAll();
+  updatePropertiesPanel();
+}
+
+function getViewportCenter() {
+  const rect = canvasContainer.getBoundingClientRect();
+  return screenToCanvas(rect.left + rect.width/2, rect.top + rect.height/2);
+}
+
+// ===== ПАНЕЛЬ СВОЙСТВ =====
+function updatePropertiesPanel() {
+  if (state.selectedIds.length === 0) {
+    propertiesPanel.classList.remove('visible');
+    return;
+  }
+  
+  if (state.selectedIds.length > 1) {
+    propertiesContent.innerHTML = `
+      <div class="prop-section">
+        <div class="prop-title">Выбрано объектов: ${state.selectedIds.length}</div>
+        <button class="topbar-btn" onclick="deleteSelected()" style="width:100%;margin-top:10px;color:#d32f2f;">🗑 Удалить выбранные</button>
+      </div>
+    `;
+    propertiesPanel.classList.add('visible');
+    return;
+  }
+  
+  const obj = state.objects.find(o => o.id === state.selectedIds[0]);
+  if (!obj) return;
+  
+  let html = `<div class="prop-section">
+    <div class="prop-title">Объект: ${getTypeName(obj.type)}</div>
+    <div class="prop-row"><label>X:</label><input type="number" value="${Math.round(obj.x)}" onchange="updateObjProp(${obj.id},'x',+this.value)"></div>
+    <div class="prop-row"><label>Y:</label><input type="number" value="${Math.round(obj.y)}" onchange="updateObjProp(${obj.id},'y',+this.value)"></div>
+    <div class="prop-row"><label>Ширина:</label><input type="number" value="${Math.round(obj.width)}" onchange="updateObjProp(${obj.id},'width',+this.value)"></div>
+    <div class="prop-row"><label>Высота:</label><input type="number" value="${Math.round(obj.height)}" onchange="updateObjProp(${obj.id},'height',+this.value)"></div>
+  </div>`;
+  
+  if (obj.type === 'sticky') {
+    html += `<div class="prop-section">
+      <div class="prop-title">Цвет стикера</div>
+      <div class="color-presets">
+        ${state.stickyColors.map(c => `<div class="color-preset" style="background:${c}" onclick="updateObjProp(${obj.id},'color','${c}')"></div>`).join('')}
+      </div>
+      <div class="prop-row" style="margin-top:10px"><label>Свой цвет:</label><input type="color" value="${obj.color}" onchange="updateObjProp(${obj.id},'color',this.value)"></div>
+    </div>`;
+  }
+  
+  if (obj.type === 'text') {
+    html += `<div class="prop-section">
+      <div class="prop-title">Текст</div>
+      <div class="prop-row"><label>Размер:</label><input type="number" value="${obj.fontSize}" min="8" max="72" onchange="updateObjProp(${obj.id},'fontSize',+this.value)"></div>
+      <div class="prop-row"><label>Цвет:</label><input type="color" value="${obj.color}" onchange="updateObjProp(${obj.id},'color',this.value)"></div>
+      <div class="prop-row"><label>Жирный:</label><input type="checkbox" ${obj.bold?'checked':''} onchange="updateObjProp(${obj.id},'bold',this.checked)"></div>
+      <div class="prop-row"><label>Курсив:</label><input type="checkbox" ${obj.italic?'checked':''} onchange="updateObjProp(${obj.id},'italic',this.checked)"></div>
+    </div>`;
+  }
+  
+  html += `<div class="prop-section">
+    <button class="topbar-btn" onclick="bringToFront(${obj.id})" style="width:100%;margin-bottom:6px;">↑ На передний план</button>
+    <button class="topbar-btn" onclick="sendToBack(${obj.id})" style="width:100%;margin-bottom:6px;">↓ На задний план</button>
+    <button class="topbar-btn" onclick="deleteSelected()" style="width:100%;color:#d32f2f;">🗑 Удалить</button>
+  </div>`;
+  
+  propertiesContent.innerHTML = html;
+  propertiesPanel.classList.add('visible');
+}
+
+function getTypeName(type) {
+  const names = { sticky: 'Стикер', text: 'Текст', code: 'Код', image: 'Изображение', link: 'Ссылка', table: 'Таблица', embed: 'Embed' };
+  return names[type] || type;
+}
+
+function updateObjProp(id, prop, value) {
+  const obj = state.objects.find(o => o.id === id);
+  if (obj) {
+    saveHistory();
+    obj[prop] = value;
+    updateObjectEl(obj);
+    updatePropertiesPanel();
+  }
+}
+
+function bringToFront(id) {
+  const obj = state.objects.find(o => o.id === id);
+  if (obj) {
+    saveHistory();
+    const maxZ = Math.max(...state.objects.map(o => o.zIndex));
+    obj.zIndex = maxZ + 1;
+    renderAll();
+  }
+}
+
+function sendToBack(id) {
+  const obj = state.objects.find(o => o.id === id);
+  if (obj) {
+    saveHistory();
+    const minZ = Math.min(...state.objects.map(o => o.zIndex));
+    obj.zIndex = minZ - 1;
+    renderAll();
+  }
+}
+
+// ===== ТАБЛИЦА: ДЕЙСТВИЯ =====
+function handleTableAction(obj, action) {
+  saveHistory();
+  if (action === 'add-row') {
+    const newRow = new Array(obj.cols).fill('');
+    obj.cells.push(newRow);
+    obj.rows++;
+    obj.height = obj.rows * 40;
+  } else if (action === 'add-col') {
+    obj.cells.forEach(row => row.push(''));
+    obj.cols++;
+    obj.width = obj.cols * 100;
+  } else if (action === 'del-row' && obj.rows > 1) {
+    obj.cells.pop();
+    obj.rows--;
+    obj.height = obj.rows * 40;
+  } else if (action === 'del-col' && obj.cols > 1) {
+    obj.cells.forEach(row => row.pop());
+    obj.cols--;
+    obj.width = obj.cols * 100;
+  }
+  updateObjectEl(obj);
+  updatePropertiesPanel();
+}
+
+// ===== ИНСТРУМЕНТЫ =====
+function setTool(tool) {
+  state.tool = tool;
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector(`[data-tool="${tool}"]`)?.classList.add('active');
+  
+  canvasContainer.style.cursor = tool === 'hand' ? 'grab' : tool === 'eraser' ? 'cell' : 'default';
+  state.pendingToolAction = null;
+}
+
+// ===== ОБРАБОТЧИКИ МЫШИ =====
+canvasContainer.addEventListener('mousedown', (e) => {
+  hideContextMenu();
+  
+  const pos = screenToCanvas(e.clientX, e.clientY);
+  const target = e.target.closest('.board-object');
+  
+  // Правый клик
+  if (e.button === 2) return;
+  
+  // Рука — панорамирование
+  if (state.tool === 'hand' || e.button === 1 || (e.button === 0 && e.altKey)) {
+    state.isPanning = true;
+    state.panStart = { x: e.clientX - state.viewport.x, y: e.clientY - state.viewport.y };
+    canvasContainer.style.cursor = 'grabbing';
+    return;
+  }
+  
+  // Ластик
+  if (state.tool === 'eraser') {
+    if (target) {
+      const id = +target.dataset.id;
+      saveHistory();
+      state.objects = state.objects.filter(o => o.id !== id);
+      state.selectedIds = state.selectedIds.filter(i => i !== id);
+      renderAll();
+      updatePropertiesPanel();
+    }
+    return;
+  }
+  
+  // Создание объектов
+  if (['sticky', 'text', 'code'].includes(state.tool)) {
+    saveHistory();
+    const obj = createObject(state.tool, pos.x, pos.y);
+    state.selectedIds = [obj.id];
+    renderAll();
+    updatePropertiesPanel();
+    setTool('select');
+    // Автоматически начинаем редактирование
+    setTimeout(() => {
+      const el = document.querySelector(`.board-object[data-id="${obj.id}"] .content`);
+      if (el) {
+        el.contentEditable = 'true';
+        el.focus();
+      }
+    }, 50);
+    return;
+  }
+  
+  if (state.tool === 'image') {
+    document.getElementById('modal-image').classList.add('active');
+    state.pendingToolAction = { type: 'image', pos };
+    return;
+  }
+  
+  if (state.tool === 'link') {
+    document.getElementById('modal-link').classList.add('active');
+    state.pendingToolAction = { type: 'link', pos };
+    return;
+  }
+  
+  if (state.tool === 'table') {
+    document.getElementById('modal-table').classList.add('active');
+    state.pendingToolAction = { type: 'table', pos };
+    return;
+  }
+  
+  if (state.tool === 'embed') {
+    document.getElementById('modal-embed').classList.add('active');
+    state.pendingToolAction = { type: 'embed', pos };
+    return;
+  }
+  
+  // Выделение
+  if (state.tool === 'select') {
+    if (target) {
+      const id = +target.dataset.id;
+      
+      // Проверяем клик по resize handle
+      if (e.target.classList.contains('resize-handle')) {
+        state.isResizing = true;
+        state.resizeHandle = e.target.classList.contains('nw') ? 'nw' : 
+                             e.target.classList.contains('ne') ? 'ne' :
+                             e.target.classList.contains('sw') ? 'sw' : 'se';
+        const obj = state.objects.find(o => o.id === id);
+        state.resizeStart = { x: pos.x, y: pos.y, w: obj.width, h: obj.height, ox: obj.x, oy: obj.y };
+        if (!state.selectedIds.includes(id)) selectObject(id, e.shiftKey);
+        return;
+      }
+      
+      // Проверяем клик по редактируемому контенту
+      if (e.target.classList.contains('content') || e.target.tagName === 'TD' || e.target.tagName === 'TH') {
+        if (!state.selectedIds.includes(id)) selectObject(id, e.shiftKey);
+        return;
+      }
+      
+      selectObject(id, e.shiftKey);
+      state.isDragging = true;
+      state.dragStart = { x: pos.x, y: pos.y };
+      state.dragOriginals = state.selectedIds.map(id => {
+        const o = state.objects.find(ob => ob.id === id);
+        return { id, x: o.x, y: o.y };
+      });
+    } else {
+      deselectAll();
+    }
+  }
+});
+
+window.addEventListener('mousemove', (e) => {
+  const pos = screenToCanvas(e.clientX, e.clientY);
+  
+  if (state.isPanning) {
+    state.viewport.x = e.clientX - state.panStart.x;
+    state.viewport.y = e.clientY - state.panStart.y;
+    updateViewport();
+    return;
+  }
+  
+  if (state.isDragging && state.dragStart) {
+    const dx = pos.x - state.dragStart.x;
+    const dy = pos.y - state.dragStart.y;
+    state.dragOriginals.forEach(orig => {
+      const obj = state.objects.find(o => o.id === orig.id);
+      if (obj) {
+        obj.x = orig.x + dx;
+        obj.y = orig.y + dy;
+      }
+    });
+    renderAll();
+    return;
+  }
+  
+  if (state.isResizing && state.resizeStart) {
+    const obj = state.objects.find(o => o.id === state.selectedIds[0]);
+    if (!obj) return;
+    const dx = pos.x - state.resizeStart.x;
+    const dy = pos.y - state.resizeStart.y;
+    const handle = state.resizeHandle;
+    
+    if (handle.includes('e')) obj.width = Math.max(50, state.resizeStart.w + dx);
+    if (handle.includes('w')) {
+      const newW = Math.max(50, state.resizeStart.w - dx);
+      obj.x = state.resizeStart.ox + state.resizeStart.w - newW;
+      obj.width = newW;
+    }
+    if (handle.includes('s')) obj.height = Math.max(30, state.resizeStart.h + dy);
+    if (handle.includes('n')) {
+      const newH = Math.max(30, state.resizeStart.h - dy);
+      obj.y = state.resizeStart.oy + state.resizeStart.h - newH;
+      obj.height = newH;
+    }
+    
+    renderAll();
+    updatePropertiesPanel();
+    return;
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  if (state.isDragging) {
+    saveHistory();
+  }
+  if (state.isResizing) {
+    saveHistory();
+  }
+  state.isDragging = false;
+  state.isPanning = false;
+  state.isResizing = false;
+  state.dragStart = null;
+  state.resizeHandle = null;
+  state.resizeStart = null;
+  if (state.tool === 'hand') canvasContainer.style.cursor = 'grab';
+});
+
+// ===== МАСШТАБИРОВАНИЕ =====
+canvasContainer.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const delta = -e.deltaY * 0.001;
+  const newZoom = Math.max(0.1, Math.min(5, state.viewport.zoom * (1 + delta)));
+  
+  const rect = canvasContainer.getBoundingClientRect();
+  const mouseX = e.clientX - rect.left;
+  const mouseY = e.clientY - rect.top;
+  
+  state.viewport.x = mouseX - (mouseX - state.viewport.x) * (newZoom / state.viewport.zoom);
+  state.viewport.y = mouseY - (mouseY - state.viewport.y) * (newZoom / state.viewport.zoom);
+  state.viewport.zoom = newZoom;
+  
+  updateViewport();
+}, { passive: false });
+
+function updateViewport() {
+  canvas.style.transform = `translate(${state.viewport.x}px, ${state.viewport.y}px) scale(${state.viewport.zoom})`;
+  zoomDisplay.textContent = Math.round(state.viewport.zoom * 100) + '%';
+  updateMinimap();
+}
+
+function setZoom(zoom) {
+  const rect = canvasContainer.getBoundingClientRect();
+  const cx = rect.width / 2;
+  const cy = rect.height / 2;
+  state.viewport.x = cx - (cx - state.viewport.x) * (zoom / state.viewport.zoom);
+  state.viewport.y = cy - (cy - state.viewport.y) * (zoom / state.viewport.zoom);
+  state.viewport.zoom = zoom;
+  updateViewport();
+}
+
+// ===== МИНИ-КАРТА =====
+function updateMinimap() {
+  const minimap = document.getElementById('minimap');
+  const viewport = document.getElementById('minimap-viewport');
+  const rect = canvasContainer.getBoundingClientRect();
+  
+  const scale = 180 / 10000;
+  const vw = rect.width * state.viewport.zoom * scale;
+  const vh = rect.height * state.viewport.zoom * scale;
+  const vx = (-state.viewport.x) * scale;
+  const vy = (-state.viewport.y) * scale;
+  
+  viewport.style.width = Math.min(180, vw) + 'px';
+  viewport.style.height = Math.min(120, vh) + 'px';
+  viewport.style.left = Math.max(0, vx) + 'px';
+  viewport.style.top = Math.max(0, vy) + 'px';
+}
+
+// ===== ДВОЙНОЙ КЛИК ДЛЯ РЕДАКТИРОВАНИЯ =====
+canvasContainer.addEventListener('dblclick', (e) => {
+  const target = e.target.closest('.board-object');
+  if (!target) return;
+  const id = +target.dataset.id;
+  const obj = state.objects.find(o => o.id === id);
+  if (!obj) return;
+  
+  const contentEl = target.querySelector('.content');
+  if (contentEl) {
+    contentEl.contentEditable = 'true';
+    contentEl.focus();
+    const range = document.createRange();
+    range.selectNodeContents(contentEl);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    
+    contentEl.addEventListener('blur', () => {
+      contentEl.contentEditable = 'false';
+      saveHistory();
+      obj.content = contentEl.textContent;
+    }, { once: true });
+    
+    contentEl.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        contentEl.blur();
+      }
+    });
+  }
+});
+
+// ===== ГОРЯЧИЕ КЛАВИШИ =====
+window.addEventListener('keydown', (e) => {
+  // Не перехватываем если редактируем текст
+  if (e.target.isContentEditable || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
+  
+  if (e.ctrlKey || e.metaKey) {
+    if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (e.key === 'z' && e.shiftKey) { e.preventDefault(); redo(); }
+    else if (e.key === 'y') { e.preventDefault(); redo(); }
+    else if (e.key === 'c') { e.preventDefault(); copySelected(); }
+    else if (e.key === 'v') { e.preventDefault(); pasteClipboard(); }
+    else if (e.key === 'd') { e.preventDefault(); duplicateSelected(); }
+    else if (e.key === 'a') { e.preventDefault(); selectAll(); }
+    return;
+  }
+  
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
+  else if (e.key === 'Escape') { deselectAll(); setTool('select'); }
+  else if (e.key === 'v' || e.key === 'V') setTool('select');
+  else if (e.key === 'h' || e.key === 'H') setTool('hand');
+  else if (e.key === 's' || e.key === 'S') setTool('sticky');
+  else if (e.key === 't' || e.key === 'T') setTool('text');
+  else if (e.key === 'c' || e.key === 'C') setTool('code');
+  else if (e.key === 'i' || e.key === 'I') setTool('image');
+  else if (e.key === 'l' || e.key === 'L') setTool('link');
+  else if (e.key === 'e' || e.key === 'E') setTool('table');
+  else if (e.key === 'x' || e.key === 'X') setTool('eraser');
+});
+
+// ===== КОНТЕКСТНОЕ МЕНЮ =====
+canvasContainer.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const target = e.target.closest('.board-object');
+  if (target) {
+    const id = +target.dataset.id;
+    if (!state.selectedIds.includes(id)) selectObject(id);
+  }
+  contextMenu.style.left = e.clientX + 'px';
+  contextMenu.style.top = e.clientY + 'px';
+  contextMenu.classList.add('active');
+});
+
+document.addEventListener('click', (e) => {
+  if (!contextMenu.contains(e.target)) hideContextMenu();
+});
+
+function hideContextMenu() {
+  contextMenu.classList.remove('active');
+}
+
+contextMenu.querySelectorAll('.context-menu-item').forEach(item => {
+  item.addEventListener('click', () => {
+    const action = item.dataset.action;
+    if (action === 'copy') copySelected();
+    else if (action === 'paste') pasteClipboard();
+    else if (action === 'duplicate') duplicateSelected();
+    else if (action === 'delete') deleteSelected();
+    else if (action === 'bring-front') { state.selectedIds.forEach(id => bringToFront(id)); }
+    else if (action === 'send-back') { state.selectedIds.forEach(id => sendToBack(id)); }
+    hideContextMenu();
+  });
+});
+
+// ===== МОДАЛКИ =====
+function closeModal(id) {
+  document.getElementById(id).classList.remove('active');
+  state.pendingToolAction = null;
+}
+
+function confirmLink() {
+  const url = document.getElementById('link-url').value.trim();
+  const title = document.getElementById('link-title').value.trim();
+  if (!url) { showToast('Введите URL'); return; }
+  
+  if (state.pendingToolAction) {
+    saveHistory();
+    const obj = createObject('link', state.pendingToolAction.pos.x, state.pendingToolAction.pos.y, { url, title: title || url });
+    state.selectedIds = [obj.id];
+    renderAll();
+    updatePropertiesPanel();
+    setTool('select');
+  }
+  closeModal('modal-link');
+  document.getElementById('link-url').value = '';
+  document.getElementById('link-title').value = '';
+}
+
+function confirmTable() {
+  const rows = parseInt(document.getElementById('table-rows').value) || 3;
+  const cols = parseInt(document.getElementById('table-cols').value) || 3;
+  
+  if (state.pendingToolAction) {
+    saveHistory();
+    const obj = createObject('table', state.pendingToolAction.pos.x, state.pendingToolAction.pos.y, { rows, cols });
+    state.selectedIds = [obj.id];
+    renderAll();
+    updatePropertiesPanel();
+    setTool('select');
+  }
+  closeModal('modal-table');
+}
+
+function confirmEmbed() {
+  const code = document.getElementById('embed-code').value.trim();
+  if (!code) { showToast('Введите код'); return; }
+  
+  if (state.pendingToolAction) {
+    saveHistory();
+    const obj = createObject('embed', state.pendingToolAction.pos.x, state.pendingToolAction.pos.y, { code });
+    state.selectedIds = [obj.id];
+    renderAll();
+    updatePropertiesPanel();
+    setTool('select');
+  }
+  closeModal('modal-embed');
+  document.getElementById('embed-code').value = '';
+}
+
+document.getElementById('image-file').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    if (state.pendingToolAction) {
+      saveHistory();
+      const img = new Image();
+      img.onload = () => {
+        const obj = createObject('image', state.pendingToolAction.pos.x, state.pendingToolAction.pos.y, {
+          src: ev.target.result,
+          width: Math.min(400, img.width),
+          height: Math.min(400, img.height) * (Math.min(400, img.width) / img.width)
+        });
+        state.selectedIds = [obj.id];
+        renderAll();
+        updatePropertiesPanel();
+        setTool('select');
+      };
+      img.src = ev.target.result;
+    }
+    closeModal('modal-image');
+    e.target.value = '';
+  };
+  reader.readAsDataURL(file);
+});
+
+// ===== СОХРАНЕНИЕ / ЗАГРУЗКА =====
+function saveToStorage() {
+  const data = {
+    objects: state.objects,
+    viewport: state.viewport,
+    nextId: state.nextId
+  };
+  try {
+    localStorage.setItem('interactiveBoard', JSON.stringify(data));
+    showToast('Сохранено локально');
+  } catch(e) {
+    showToast('Ошибка сохранения');
+  }
+}
+
+function loadFromStorage() {
+  try {
+    const data = JSON.parse(localStorage.getItem('interactiveBoard'));
+    if (data) {
+      state.objects = data.objects || [];
+      state.viewport = data.viewport || state.viewport;
+      state.nextId = data.nextId || 1;
+      renderAll();
+      updateViewport();
+      saveHistory();
+      showToast('Загружено');
+    }
+  } catch(e) {
+    showToast('Ошибка загрузки');
+  }
+}
+
+function exportJSON() {
+  const data = {
+    objects: state.objects,
+    viewport: state.viewport,
+    nextId: state.nextId,
+    exportDate: new Date().toISOString()
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'board-' + Date.now() + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Экспортировано');
+}
+
+function importJSON(file) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      state.objects = data.objects || [];
+      state.viewport = data.viewport || state.viewport;
+      state.nextId = data.nextId || 1;
+      state.selectedIds = [];
+      renderAll();
+      updateViewport();
+      saveHistory();
+      showToast('Импортировано');
+    } catch(err) {
+      showToast('Ошибка импорта');
+    }
+  };
+  reader.readAsText(file);
+}
+
+document.getElementById('import-file').addEventListener('change', (e) => {
+  if (e.target.files[0]) importJSON(e.target.files[0]);
+});
+
+// ===== КНОПКИ ВЕРХНЕЙ ПАНЕЛИ =====
+document.getElementById('btn-undo').addEventListener('click', undo);
+document.getElementById('btn-redo').addEventListener('click', redo);
+document.getElementById('btn-zoom-in').addEventListener('click', () => setZoom(state.viewport.zoom * 1.2));
+document.getElementById('btn-zoom-out').addEventListener('click', () => setZoom(state.viewport.zoom / 1.2));
+document.getElementById('btn-zoom-reset').addEventListener('click', () => {
+  state.viewport = { x: -4500, y: -2200, zoom: 1 };
+  updateViewport();
+});
+document.getElementById('btn-save').addEventListener('click', saveToStorage);
+document.getElementById('btn-load').addEventListener('click', loadFromStorage);
+document.getElementById('btn-export').addEventListener('click', exportJSON);
+document.getElementById('btn-import').addEventListener('click', () => document.getElementById('import-file').click());
+
+// ===== КНОПКИ ИНСТРУМЕНТОВ =====
+document.querySelectorAll('.tool-btn').forEach(btn => {
+  btn.addEventListener('click', () => setTool(btn.dataset.tool));
+});
+
+// ===== АВТОСОХРАНЕНИЕ =====
+setInterval(() => {
+  if (state.objects.length > 0) {
+    try {
+      localStorage.setItem('interactiveBoard_autosave', JSON.stringify({
+        objects: state.objects,
+        viewport: state.viewport,
+        nextId: state.nextId
+      }));
+    } catch(e) {}
+  }
+}, 30000); // Каждые 30 секунд
+
+// ===== ИНИЦИАЛИЗАЦИЯ =====
+function init() {
+  // Центрируем viewport
+  const rect = canvasContainer.getBoundingClientRect();
+  state.viewport.x = rect.width / 2 - 5000;
+  state.viewport.y = rect.height / 2 - 5000;
+  
+  // Пытаемся загрузить автосохранение
+  try {
+    const autosave = JSON.parse(localStorage.getItem('interactiveBoard_autosave'));
+    if (autosave && autosave.objects && autosave.objects.length > 0) {
+      state.objects = autosave.objects;
+      state.viewport = autosave.viewport;
+      state.nextId = autosave.nextId || 1;
+    }
+  } catch(e) {}
+  
+  updateViewport();
+  renderAll();
+  saveHistory();
+  
+  // Приветственное сообщение
+  if (state.objects.length === 0) {
+    setTimeout(() => {
+      showToast('Выберите инструмент и кликните на холст');
+    }, 500);
+  }
+}
+
+window.addEventListener('resize', () => updateViewport());
+
+// Запуск
+init();
+</script>
+</body>
+</html>
